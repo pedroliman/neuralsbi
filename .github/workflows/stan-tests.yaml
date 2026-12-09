@@ -113,6 +113,9 @@ jobs:
         # test-standardize.R, which contains "stan" as a substring.
         # test_check() defaults to stop_on_failure = TRUE, so a failing test
         # here fails the job rather than being swallowed.
+        # test_check() looks for ./testthat, so run from tests/ as
+        # tests/testthat.R does; from the repo root it finds no test files.
+        working-directory: tests
         run: |
           Rscript -e '
             library(testthat)
