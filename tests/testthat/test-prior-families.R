@@ -278,9 +278,45 @@ test_that("prior_uniform and prior_normal can be truncated", {
   expect_equal(half_box$log_prob(c(0.5, 2)), c(0, -Inf))
   expect_true(all(sample_prior(half_box, 100) <= 1))
 
-  # An improper uniform has no CDF to invert, so it carries no family.
-  expect_error(prior_truncated(prior_uniform(0, Inf), upper = 1),
-               "no family to renormalize")
+  # An improper uniform becomes a proper box uniform once bounded to finite limits.
+  bounded <- prior_truncated(prior_uniform(c(sigma = 0), c(sigma = Inf)),
+                             upper = 10)
+  expect_identical(bounded$type, "uniform")
+  expect_equal(bounded$param_names, "sigma")
+  expect_equal(bounded$lower, 0)
+  expect_equal(bounded$upper, 10)
+  expect_equal(bounded$log_prob(c(-1, 5, 11)), c(-Inf, -log(10), -Inf))
+  draws <- sample_prior(bounded, 100)
+  expect_equal(colnames(draws), "sigma")
+  expect_true(all(draws >= 0 & draws <= 10))
+
+  # Multi-dimensional uniforms intersect per parameter and keep finite sides.
+  mixed <- prior_truncated(
+    prior_uniform(c(a = 0, b = -2), c(a = Inf, b = 2)),
+    lower = c(-1, -Inf), upper = c(5, Inf)
+  )
+  expect_equal(mixed$param_names, c("a", "b"))
+  expect_equal(mixed$lower, c(0, -2))
+  expect_equal(mixed$upper, c(5, 2))
+
+  # An improper uniform inside prior_independent() can also be bounded.
+  joint <- prior_truncated(
+    prior_independent(mu = prior_uniform(-Inf, Inf), nu = prior_normal(0, 1)),
+    lower = c(-3, -Inf), upper = c(3, Inf)
+  )
+  expect_equal(joint$param_names, c("mu", "nu"))
+  expect_equal(joint$lower, c(-3, -Inf))
+  expect_equal(joint$upper, c(3, Inf))
+  expect_equal(joint$log_prob(cbind(c(0, 4), c(0, 0))),
+               c(-log(6) + stats::dnorm(0, log = TRUE), -Inf))
+  expect_true(all(within_support(joint, sample_prior(joint, 50))))
+
+  # Errors clearly when the result is still improper or empty after intersection.
+  expect_error(prior_truncated(prior_uniform(c(sigma = 0), c(sigma = Inf)),
+                               lower = 1),
+               "improper uniform")
+  expect_error(prior_truncated(prior_uniform(0, Inf), upper = -1),
+               "empty once it is intersected")
 })
 
 # ---- printing --------------------------------------------------------------
