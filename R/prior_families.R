@@ -607,8 +607,8 @@ independent_param_names <- function(parts, dims, nms) {
 prior_truncated <- function(prior, lower = NULL, upper = NULL) {
   check_prior(prior)
   d <- prior$dim
-  marginals <- prior$params$marginals
-  if (is.null(marginals)) {
+  specs <- truncatable_specs(prior)
+  if (is.null(specs)) {
     stop(sprintf(paste0("prior_truncated() needs a prior built from a named ",
                         "family, but this one has type \"%s\" and carries no ",
                         "family to renormalize against.\nUse the `lower`/",
@@ -629,15 +629,90 @@ prior_truncated <- function(prior, lower = NULL, upper = NULL) {
          call. = FALSE)
   }
 
+  # An improper uniform has no CDF to invert and carries no marginals, so
+  # intersecting its bounds directly produces a proper box-uniform prior.
+  if (identical(prior$type, "uniform") && is.null(prior$params$marginals)) {
+    labels <- vapply(seq_len(d), function(j) param_label(prior$param_names, j),
+                     character(1))
+    bounds <- truncate_uniform_bounds(prior$lower, prior$upper, lower, upper,
+                                      labels = labels)
+    if (!is.null(prior$param_names)) {
+      names(bounds$low) <- prior$param_names
+    }
+    return(prior_uniform(bounds$low, bounds$high))
+  }
+
   truncated <- lapply(seq_len(d), function(j) {
-    m <- marginals[[j]]
-    new_marginal(m$family, m$args,
-                 lower = max(m$lower, lower[[j]]),
-                 upper = min(m$upper, upper[[j]]),
-                 label = param_label(prior$param_names, j))
+    s <- specs[[j]]
+    label <- param_label(prior$param_names, j)
+    if (isTRUE(s$uniform)) {
+      b <- truncate_uniform_bounds(s$low, s$high, lower[[j]], upper[[j]],
+                                   labels = label)
+      return(new_marginal("uniform", list(min = b$low, max = b$high),
+                          label = label))
+    }
+    new_marginal(s$family, s$args,
+                 lower = max(s$lower, lower[[j]]),
+                 upper = min(s$upper, upper[[j]]),
+                 label = label)
   })
   marginal_prior(truncated, param_names = prior$param_names,
                  type = "truncated")
+}
+
+#' Extract per-parameter truncation specs from a prior, or NULL if unsupported
+#'
+#' @param prior An `nsbi_prior` object.
+#' @return A list of length `prior$dim`, or `NULL` when any component lacks a
+#'   named family.
+#' @keywords internal
+truncatable_specs <- function(prior) {
+  if (!is.null(prior$params$marginals)) {
+    return(prior$params$marginals)
+  }
+  if (identical(prior$type, "uniform")) {
+    return(lapply(seq_len(prior$dim), function(j) {
+      list(uniform = TRUE, low = prior$lower[[j]], high = prior$upper[[j]])
+    }))
+  }
+  components <- prior$params$components
+  if (identical(prior$type, "independent") && !is.null(components)) {
+    parts <- lapply(components, truncatable_specs)
+    if (any(vapply(parts, is.null, logical(1)))) return(NULL)
+    return(unlist(parts, recursive = FALSE))
+  }
+  NULL
+}
+
+#' Intersect an improper uniform prior's bounds with truncation bounds
+#'
+#' @param low,high Existing lower and upper bounds.
+#' @param lower,upper Truncation bounds of the same length.
+#' @param labels Parameter labels for error messages.
+#' @return A list with finite `low` and `high` vectors where `high > low`.
+#' @keywords internal
+truncate_uniform_bounds <- function(low, high, lower, upper, labels) {
+  new_low <- pmax(low, lower)
+  new_high <- pmin(high, upper)
+  for (j in seq_along(new_low)) {
+    if (new_high[[j]] <= new_low[[j]]) {
+      stop(sprintf(paste0("The bounds for %s leave nothing of the uniform ",
+                          "distribution: [%s, %s] is empty once it is ",
+                          "intersected with [%s, %s]."),
+                   labels[[j]], format(new_low[[j]]), format(new_high[[j]]),
+                   format(low[[j]]), format(high[[j]])),
+           call. = FALSE)
+    }
+    if (!is.finite(new_low[[j]]) || !is.finite(new_high[[j]])) {
+      stop(sprintf(paste0("The bounds for %s leave an improper uniform ",
+                          "distribution on [%s, %s]. Give finite `lower` and ",
+                          "`upper` bounds so every parameter lies on a finite ",
+                          "interval."),
+                   labels[[j]], format(new_low[[j]]), format(new_high[[j]])),
+           call. = FALSE)
+    }
+  }
+  list(low = new_low, high = new_high)
 }
 
 #' One line per marginal, for print.nsbi_prior()
