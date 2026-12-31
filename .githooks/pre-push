@@ -1,0 +1,4 @@
+#!/bin/sh
+d=$(dirname "$0")
+input=$(cat)
+printf %s\\n "$input" | python3 "$d/repo_rules.py" pre-push "$@" || exit 1
