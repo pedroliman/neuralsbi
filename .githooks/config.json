@@ -1,0 +1,2 @@
+{"tracker": "github", "binary_allowed": ["data", "data-raw", "inst", "man/figures", "vignettes", "tests", "pkgdown", "docs", "dev"],
+ "extra_pre_commit": ["sh .githooks/checks/claude-identity.sh"]}
